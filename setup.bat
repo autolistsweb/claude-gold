@@ -1,91 +1,55 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Spider Swarm - Installer
-rem ============================================================
-rem  Spider Swarm standalone installer bootstrap.
-rem  1. Checks for Git (required for download).
-rem  2. Downloads the project from GitHub.
-rem  3. Locates MetaTrader 4 / 5 data folders.
-rem  4. Installs the Expert Advisor and scripts.
-rem  5. Configures the brain/GUI connection.
-rem  6. Creates a desktop icon for one-click startup.
-rem ============================================================
+title Spider Swarm - Robust Installer
 
-set "REPO=https://github.com/autolistsweb/claude-gold.git"
+:: The release URL where you uploaded the zip
+set "ZIP_URL=https://github.com/autolistsweb/Claude-spider-trade/releases/latest/download/SpiderSwarm.zip"
 set "INSTALL=%LOCALAPPDATA%\SpiderSwarm"
 set "PROJ=%INSTALL%\Project"
+set "TEMP_ZIP=%TEMP%\swarm.zip"
 
 echo.
-echo  [Spider Swarm] Standalone Installer
-echo  ----------------------------------
+echo ============================================================
+echo  [Spider Swarm] Downloading and Installing...
+echo ============================================================
 echo.
 
-rem ---------- 1. prerequisites ---------------------------------------
-where git >nul 2>&1
-if errorlevel 1 (
-    echo  Git not found. Please install Git from https://git-scm.com/download/win
-    echo  Then run this installer again.
+rem 1. Download the Zip from your GitHub Release
+echo  Downloading project...
+powershell -NoProfile -Command "Invoke-WebRequest -Uri '%ZIP_URL%' -OutFile '%TEMP_ZIP%' -UseBasicParsing"
+
+if not exist "%TEMP_ZIP%" (
+    echo  ERROR: Download failed. Ensure you published the Release on GitHub with the ZIP attached.
     pause
     exit /b 1
 )
 
-rem ---------- 2. download project -------------------------------------
-echo  Downloading files from GitHub...
+rem 2. Extract
+echo  Extracting...
 if exist "%INSTALL%" rmdir /s /q "%INSTALL%"
-mkdir "%INSTALL%" 2>nul
-git clone --depth 1 "%REPO%" "%PROJ%" >nul 2>&1
-if not exist "%PROJ%\setup.bat" (
-    echo  Download failed. Check your internet connection.
-    pause
-    exit /b 1
-)
+mkdir "%INSTALL%"
+powershell -NoProfile -Command "Expand-Archive -Path '%TEMP_ZIP%' -DestinationPath '%INSTALL%' -Force"
+del "%TEMP_ZIP%"
 
-rem ---------- 3. MetaTrader setup -------------------------------------
-echo  Locating MetaTrader data folders...
-set "MT4="
+rem 3. Install MT4 EA
+echo  Installing MT4 EA...
 for /d %%D in ("%APPDATA%\MetaQuotes\Terminal\*") do (
     if exist "%%D\MQL4\Experts" (
-        if not defined MT4 set "MT4=%%D"
+        copy /y "%PROJ%\mt4\*.ex4" "%%D\MQL4\Experts\" >nul 2>&1
+        copy /y "%PROJ%\mt4\*.mq4" "%%D\MQL4\Experts\" >nul 2>&1
     )
 )
 
-if defined MT4 (
-    echo  Found MT4 at !MT4!
-    copy /y "%PROJ%\mt4\*.mq4" "!MT4!\MQL4\Experts\" >nul 2>&1
-    copy /y "%PROJ%\mt4\*.ex4" "!MT4!\MQL4\Experts\" >nul 2>&1
-    echo  EA installed to MT4.
-)
-
-rem ---------- 4. Launcher and Desktop Icon ----------------------------
-echo  Creating shortcuts...
-(
-echo @echo off
-echo title Spider Swarm Launch
-echo cd /d "%PROJ%\brain"
-echo if exist dist\SpiderSwarmBrain.exe (
-echo     start "" dist\SpiderSwarmBrain.exe
-echo ) else (
-echo     start "" python bridge.py
-echo )
-echo if exist dist\SpiderSwarmGUI.exe (
-echo     start "" dist\SpiderSwarmGUI.exe
-echo ) else (
-echo     start "" python gui.py
-echo )
-) > "%INSTALL%\Run_Swarm.bat"
-
+rem 4. Shortcut
+echo  Creating Desktop Shortcut...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Spider Swarm.lnk');" ^
-    "$s.TargetPath='%INSTALL%\Run_Swarm.bat';" ^
-    "$s.WorkingDirectory='%PROJ%';" ^
-    "$s.Description='Launch Spider Swarm Trading Agents';" ^
-    "$s.Save()" 2>nul
+    "$s.TargetPath='%PROJ%\brain\Run_Swarm.bat';" ^
+    "$s.WorkingDirectory='%PROJ%\brain';" ^
+    "$s.Save()"
 
 echo.
-echo  Setup Complete!
-echo  Check your Desktop for the 'Spider Swarm' icon.
+echo  SETUP COMPLETE! Launching now...
 echo.
-echo  Your IG Demo Details are saved in the project folder:
-echo  %PROJ%\ig_demo_accounts.txt
-echo.
+call "%PROJ%\brain\Run_Swarm.bat"
 pause
